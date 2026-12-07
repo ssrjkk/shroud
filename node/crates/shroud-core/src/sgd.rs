@@ -88,6 +88,103 @@ pub fn apply_update(w: &mut [i64], grad: &mut [i128], m: u64, lr_q16: u32, s: i1
     Ok(())
 }
 
+/// Fold one row into the accumulators and the running loss.
+///
+/// The only place the prediction and gradient arithmetic lives, so the engine that
+/// builds a proof and the verifier that re-checks it cannot drift apart. A verifier
+/// with a second copy of this loop would eventually disagree with the prover about a
+/// rounding detail, and every honest re-execution would then look like a lie.
+///
+/// `row` is `features` quantised lanes: the first `features - 1` are inputs, the last
+/// is the label. `grad.len()` fixes `features`; `w.len()` must equal it.
+pub fn accumulate_row(
+    w: &[i64],
+    grad: &mut [i128],
+    loss: &mut i128,
+    row: &[u64],
+    s: i128,
+) -> Result<()> {
+    let features = grad.len();
+    let overflow = |stage: &'static str| CoreError::Overflow { stage };
+    // Prediction in quantised units: Σ w·x / S + bias.
+    let mut dot: i128 = 0;
+    for (j, wj) in w.iter().enumerate().take(features - 1) {
+        dot = dot
+            .checked_add(
+                i128::from(*wj)
+                    .checked_mul(i128::from(row[j]))
+                    .ok_or_else(|| overflow("dot product"))?,
+            )
+            .ok_or_else(|| overflow("dot product"))?;
+    }
+    let pred = dot / s + i128::from(w[features - 1]);
+    let err = pred - i128::from(row[features - 1]);
+    *loss = loss
+        .checked_add(err.checked_mul(err).ok_or_else(|| overflow("loss"))?)
+        .ok_or_else(|| overflow("loss"))?;
+    for (j, gj) in grad.iter_mut().enumerate().take(features - 1) {
+        *gj = (*gj)
+            .checked_add(
+                err.checked_mul(i128::from(row[j]))
+                    .ok_or_else(|| overflow("gradient"))?,
+            )
+            .ok_or_else(|| overflow("gradient"))?;
+    }
+    // The bias is the weight on the constant input 1.0, quantised as `S`: its
+    // accumulator lives in the same S² domain as every other lane, so the shared
+    // update rule applies to it unchanged.
+    grad[features - 1] = grad[features - 1]
+        .checked_add(err.checked_mul(s).ok_or_else(|| overflow("gradient"))?)
+        .ok_or_else(|| overflow("gradient"))?;
+    Ok(())
+}
+
+/// Shrink every lane once, at the end of the epoch. Clamped into `i64`: the final `i32` range
+/// check in the engine turns an out-of-lane result into an error, and `0` disables the step.
+pub(crate) fn apply_l2(w: &mut [i64], l2_q16: u32) -> Result<()> {
+    let overflow = |stage: &'static str| CoreError::Overflow { stage };
+    for lane in w.iter_mut() {
+        let shrink = i128::from(l2_q16)
+            .checked_mul(i128::from(*lane))
+            .ok_or_else(|| overflow("l2 shrinkage"))?
+            / 65_536;
+        *lane = clamp_i64(
+            i128::from(*lane)
+                .checked_sub(shrink)
+                .ok_or_else(|| overflow("l2 shrinkage"))?,
+        );
+    }
+    Ok(())
+}
+
+/// One [`apply_update`] call as the engine saw it: the weights it started from, the
+/// rows that produced the accumulators, those accumulators, the running loss, and the
+/// weights it ended with.
+///
+/// This is the unit a proof of compute opens. Every field follows from the fields
+/// beside it under [`accumulate_row`] and [`apply_update`], so a verifier holding the
+/// hyperparameters can check a step without trusting the prover's arithmetic — which
+/// is the difference between a proof and a promise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraceStep {
+    /// Zero-based index of the update call.
+    pub index: u32,
+    /// Rows folded into this update: `params.minibatch`, less for a final partial batch.
+    pub rows: u64,
+    /// Weight vector at the start of the batch.
+    pub before: Vec<i64>,
+    /// Accumulators at the end of the batch, before the update zeroed them.
+    pub grad: Vec<i128>,
+    /// Squared-error sum of this batch's rows alone.
+    pub loss_delta: i128,
+    /// Running loss after this batch's rows were folded in.
+    pub loss_running: i128,
+    /// The batch's quantised lanes, row-major: `rows * features` values.
+    pub values: Vec<u64>,
+    /// Weight vector after the update and before any epoch-end L2.
+    pub after: Vec<i64>,
+}
+
 /// Run one full epoch over already-decoded shards.
 ///
 /// `features` includes the label lane (so `features >= 2`) and must match
@@ -99,52 +196,80 @@ pub fn run_epoch(
     prev_w: &[i64],
     shards: &[ShardView<'_>],
 ) -> Result<SgdOutput> {
+    Ok(run_inner(params, features, prev_w, shards, false)?.0)
+}
+
+/// The same epoch as [`run_epoch`], additionally recording one [`TraceStep`] per update.
+///
+/// The output is identical to `run_epoch`'s by construction: both call [`run_inner`],
+/// so tracing can never change what a node commits — only explain it.
+pub fn run_epoch_traced(
+    params: &SgdParams,
+    features: usize,
+    prev_w: &[i64],
+    shards: &[ShardView<'_>],
+) -> Result<(SgdOutput, Vec<TraceStep>)> {
+    run_inner(params, features, prev_w, shards, true)
+}
+
+/// The epoch loop. `trace` only turns recording on and off; every arithmetic step, in
+/// every order, is shared, which is what makes the two paths agree.
+fn run_inner(
+    params: &SgdParams,
+    features: usize,
+    prev_w: &[i64],
+    shards: &[ShardView<'_>],
+    trace: bool,
+) -> Result<(SgdOutput, Vec<TraceStep>)> {
     let s = i128::from(params.scale);
     let mut w: Vec<i64> = prev_w.to_vec();
     let mut grad = vec![0i128; features];
     let mut in_batch: u64 = 0;
     let mut n_rows: u64 = 0;
     let mut loss: i128 = 0;
-
-    let overflow = |stage: &'static str| CoreError::Overflow { stage };
+    let mut steps: Vec<TraceStep> = Vec::new();
+    // The weights the next recorded step must start from, and the rows it consumed. `Vec::new`
+    // allocates nothing, and both are only touched when tracing, so the untraced path keeps the
+    // allocation profile it had before tracing existed.
+    let mut batch_start: Vec<i64> = Vec::new();
+    let mut batch: Vec<u64> = Vec::new();
+    let mut loss_start: i128 = 0;
 
     for shard in shards {
         for r in 0..shard.rows as usize {
             let base = r * features;
-            // Prediction in quantised units: Σ w·x / S + bias.
-            let mut dot: i128 = 0;
-            for (j, wj) in w.iter().enumerate().take(features - 1) {
-                dot = dot
-                    .checked_add(
-                        i128::from(*wj)
-                            .checked_mul(i128::from(shard.values[base + j]))
-                            .ok_or_else(|| overflow("dot product"))?,
-                    )
-                    .ok_or_else(|| overflow("dot product"))?;
+            let row = &shard.values[base..base + features];
+            if trace && in_batch == 0 {
+                // A batch freezes `w` and the running loss at its first row: the weights only
+                // move when the accumulators are applied, so this is the state the step starts
+                // from, and nothing else in the epoch observes it.
+                batch_start.clear();
+                batch_start.extend_from_slice(&w);
+                loss_start = loss;
             }
-            let pred = dot / s + i128::from(w[features - 1]);
-            let err = pred - i128::from(shard.values[base + features - 1]);
-            loss = loss
-                .checked_add(err.checked_mul(err).ok_or_else(|| overflow("loss"))?)
-                .ok_or_else(|| overflow("loss"))?;
-            for (j, gj) in grad.iter_mut().enumerate().take(features - 1) {
-                *gj = (*gj)
-                    .checked_add(
-                        err.checked_mul(i128::from(shard.values[base + j]))
-                            .ok_or_else(|| overflow("gradient"))?,
-                    )
-                    .ok_or_else(|| overflow("gradient"))?;
+            accumulate_row(&w, &mut grad, &mut loss, row, s)?;
+            if trace {
+                batch.extend_from_slice(row);
             }
-            // The bias is the weight on the constant input 1.0, quantised as `S`:
-            // its accumulator lives in the same S² domain as every other lane, so
-            // the shared update rule applies to it unchanged.
-            grad[features - 1] = grad[features - 1]
-                .checked_add(err.checked_mul(s).ok_or_else(|| overflow("gradient"))?)
-                .ok_or_else(|| overflow("gradient"))?;
             in_batch += 1;
             n_rows += 1;
             if in_batch as usize >= params.minibatch {
-                apply_update(&mut w, &mut grad, in_batch, params.lr_q16, s)?;
+                if trace {
+                    record(
+                        &mut steps,
+                        params,
+                        s,
+                        &batch_start,
+                        loss_start,
+                        loss,
+                        std::mem::take(&mut batch),
+                        in_batch,
+                        &mut w,
+                        &mut grad,
+                    )?;
+                } else {
+                    apply_update(&mut w, &mut grad, in_batch, params.lr_q16, s)?;
+                }
                 in_batch = 0;
             }
         }
@@ -158,29 +283,65 @@ pub fn run_epoch(
         });
     }
     if in_batch > 0 {
-        apply_update(&mut w, &mut grad, in_batch, params.lr_q16, s)?;
-    }
-    // L2 shrinkage, once per epoch. Clamped into i64: the final i32
-    // range check below turns an out-of-lane result into an error.
-    if params.l2_q16 != 0 {
-        for lane in w.iter_mut() {
-            let shrink = i128::from(params.l2_q16)
-                .checked_mul(i128::from(*lane))
-                .ok_or_else(|| overflow("l2 shrinkage"))?
-                / 65_536;
-            *lane = clamp_i64(
-                i128::from(*lane)
-                    .checked_sub(shrink)
-                    .ok_or_else(|| overflow("l2 shrinkage"))?,
-            );
+        if trace {
+            record(
+                &mut steps,
+                params,
+                s,
+                &batch_start,
+                loss_start,
+                loss,
+                std::mem::take(&mut batch),
+                in_batch,
+                &mut w,
+                &mut grad,
+            )?;
+        } else {
+            apply_update(&mut w, &mut grad, in_batch, params.lr_q16, s)?;
         }
     }
+    if params.l2_q16 != 0 {
+        apply_l2(&mut w, params.l2_q16)?;
+    }
     let loss_mean = loss / i128::from(n_rows);
-    Ok(SgdOutput {
-        weights: w,
-        loss_mean_q: loss_mean,
-        n_rows,
-    })
+    Ok((
+        SgdOutput {
+            weights: w,
+            loss_mean_q: loss_mean,
+            n_rows,
+        },
+        steps,
+    ))
+}
+
+/// Run one update and record it, keeping the traced and untraced paths in lockstep.
+#[allow(clippy::too_many_arguments)] // arity is the step's bookkeeping, not an API
+fn record(
+    steps: &mut Vec<TraceStep>,
+    params: &SgdParams,
+    s: i128,
+    batch_start: &[i64],
+    loss_start: i128,
+    loss_running: i128,
+    values: Vec<u64>,
+    rows: u64,
+    w: &mut [i64],
+    acc: &mut [i128],
+) -> Result<()> {
+    let before = batch_start.to_vec();
+    let accumulators = acc.to_vec();
+    apply_update(w, acc, rows, params.lr_q16, s)?;
+    steps.push(TraceStep {
+        index: steps.len() as u32,
+        rows,
+        before,
+        grad: accumulators,
+        loss_delta: loss_running - loss_start,
+        loss_running,
+        values,
+        after: w.to_vec(),
+    });
+    Ok(())
 }
 
 #[cfg(test)]
