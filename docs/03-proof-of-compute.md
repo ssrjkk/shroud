@@ -162,13 +162,6 @@ All of those are public inputs. A node that lies must produce a digest that diff
 deterministic function of public data — so ≥ 3 independent honest nodes will disagree with
 it. The gRPC `EpochDigest` gossip makes the quorum cheap (one 32 B message per peer).
 
-**Wave П.1 enhancement.** The dispute path now also fetches the winner's proof blob from DA by
-the committed trace root, deserializes it, reconstructs the Claim, and runs `trace::verify`.
-If verification fails or the blob hash does not match the root, the node nudges `Work::Execute`
-to commit its own result — grounds for a dispute. This closes the gap where a node could commit
-a fake digest with a fake proof: the dispute path now checks both the digest and the proof
-validity.
-
 > Implementation notes (where the diagram above is looser than the code): the quorum is a
 > flat 3 distinct reporters, not "3 of 5" — there is no seeded assignment, only the
 > registration bond pricing Sybils (F-04). The slashed bond is the *winner's* registration
