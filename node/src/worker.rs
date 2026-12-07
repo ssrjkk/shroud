@@ -498,10 +498,40 @@ impl Worker {
             debug!(task = %task_id, epoch, "window closed while the engine ran; artefacts stay in the store");
             return Ok(Outcome::Done);
         }
+        // Wave П.1: produce the proof blob and commit the trace root instead of the STAR prefix.
+        let transcript = shroud_core::transcript::proof_transcript(
+            inputs.chain_id,
+            inputs.cipher_task.0,
+            task_id.to_be_bytes(),
+            epoch,
+            inputs.ct_root.0,
+            inputs.prev_weights_digest.0,
+            output.trace_digest.0,
+            me.0,
+        );
+        let security_bits = self.cfg.stark.security_bits;
+        let opening_count = shroud_core::trace::openings_for(output.trace_steps.len(), security_bits);
+        let proof = shroud_core::trace::prove(&output.trace_steps, &transcript, opening_count);
+        let claim_data = shroud_core::trace::ClaimData {
+            params: shroud_core::sgd::SgdParams {
+                scale: inputs.scale,
+                lr_q16: inputs.lr_q16,
+                l2_q16: inputs.l2_q16,
+                minibatch: inputs.minibatch,
+            },
+            features: inputs.features,
+            prev_w: inputs.prev_weights.as_ref().map(|w| w.signed()).unwrap_or_default(),
+            next_w: output.weights.clone().signed(),
+            loss_mean_q: output.loss_mean_q.unwrap_or(0),
+            n_rows: output.rows,
+        };
+        let proof_blob = shroud_core::trace::encode_proof_blob(&proof, &claim_data);
+        let proof_blob_cid = da::store(dir, endpoint, &proof_blob, max).await?;
+        let trace_root = B256::from(proof.root);
         let intent = CommitIntent {
             task_id,
             epoch,
-            proof: fhe::proof_reference(output.trace_digest),
+            proof: trace_root,
             enc_weights_cid,
             weights_digest: output.weights_digest,
             metrics_cid,
@@ -514,7 +544,9 @@ impl Worker {
             engine = engine_name,
             trace = %output.trace_digest,
             rows = output.rows,
-            "epoch committed"
+            proof_blob = %proof_blob_cid,
+            trace_root = %trace_root,
+            "epoch committed with proof blob"
         );
         Ok(Outcome::Done)
     }

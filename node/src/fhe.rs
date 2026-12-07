@@ -117,6 +117,8 @@ pub struct EpochOutput {
     /// Mean quantised squared error of the epoch, for the metrics file.
     pub loss_mean_q: Option<i128>,
     pub rows: u64,
+    /// Trace steps for proof generation (wave П.1).
+    pub trace_steps: Vec<shroud_core::sgd::TraceStep>,
 }
 
 /// An epoch execution engine. Synchronous and `Send + Sync`: the worker runs it on a
@@ -298,7 +300,7 @@ impl FheEngine for ReferenceCpuEngine {
                 values: &shard.values,
             })
             .collect();
-        let sgd = shroud_core::sgd::run_epoch(
+        let (sgd, trace_steps) = shroud_core::sgd::run_epoch_traced(
             &shroud_core::sgd::SgdParams {
                 scale: self.scale,
                 lr_q16: self.lr_q16,
@@ -347,6 +349,7 @@ impl FheEngine for ReferenceCpuEngine {
             metrics_bytes,
             loss_mean_q: Some(loss_mean),
             rows: n_rows,
+            trace_steps,
         })
     }
 }
