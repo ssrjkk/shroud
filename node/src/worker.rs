@@ -501,13 +501,21 @@ impl Worker {
         // Wave П.1: produce the proof blob and commit the trace root instead of the STAR prefix.
         let transcript = shroud_core::transcript::proof_transcript(
             inputs.chain_id,
-            inputs.cipher_task.0,
+            {
+                let mut out = [0u8; 20];
+                out.copy_from_slice(inputs.cipher_task.as_slice());
+                out
+            },
             task_id.to_be_bytes(),
             epoch,
             inputs.ct_root.0,
             inputs.prev_weights_digest.0,
             output.trace_digest.0,
-            me.0,
+            {
+                let mut out = [0u8; 20];
+                out.copy_from_slice(me.as_slice());
+                out
+            },
         );
         let security_bits = self.cfg.stark.security_bits;
         let opening_count =
