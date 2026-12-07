@@ -608,25 +608,95 @@ impl Worker {
         // A commitment hides the digest (`B256::ZERO` sentinel from the fold): resolve the
         // comparison against the winner's committed digest instead. Comparing against zero
         // would make every re-execution "disagree" and commit unconditionally.
+        // Wave П.1: also fetch the winner's proof (trace_root) and verify the proof blob.
+        let winner = self.client.epoch_winner(task_id, epoch).await?;
+        let winner_commit = self.client.commit_of(task_id, epoch, winner).await?;
         let claimed = if claimed_digest.is_zero() {
-            let winner = self.client.epoch_winner(task_id, epoch).await?;
-            self.client
-                .commit_of(task_id, epoch, winner)
-                .await?
-                .map(|c| c.trace_digest)
-                .unwrap_or_default()
+            winner_commit.map(|c| c.trace_digest).unwrap_or_default()
         } else {
             claimed_digest
         };
-        if ours == claimed {
-            debug!(task = %task_id, epoch, "claim reproduces locally; no dispute");
+        // Verify the winner's proof blob if available.
+        let proof_valid = if let Some(commit) = &winner_commit {
+            let proof_root = commit.proof;
+            if proof_root.is_zero() {
+                // Old-format commit (STAR prefix) or no proof — skip verification.
+                debug!(task = %task_id, epoch, "winner commit has no trace root; skipping proof verification");
+                true
+            } else {
+                // Fetch the proof blob from DA.
+                let max = self.cfg.shard.max_ciphertext_bytes;
+                let dir = &self.cfg.shard.cache_dir;
+                let endpoint = &self.cfg.shard.da_endpoint;
+                match da::fetch(dir, endpoint, &proof_root, max).await {
+                    Ok(blob_bytes) => {
+                        // Verify the blob against the root (keccak256 of bytes should equal the root).
+                        let blob_hash = alloy::primitives::keccak256(&blob_bytes);
+                        if B256::from(blob_hash) != proof_root {
+                            warn!(task = %task_id, epoch, "proof blob hash does not match committed trace root");
+                            false
+                        } else {
+                            // Deserialize and verify the proof.
+                            match shroud_core::trace::decode_proof_blob(&blob_bytes) {
+                                Ok((proof, claim_data)) => {
+                                    // Reconstruct the transcript.
+                                    let transcript = shroud_core::transcript::proof_transcript(
+                                        inputs.chain_id,
+                                        inputs.cipher_task.0,
+                                        task_id.to_be_bytes(),
+                                        epoch,
+                                        inputs.ct_root.0,
+                                        inputs.prev_weights_digest.0,
+                                        commit.trace_digest.0,
+                                        winner.0,
+                                    );
+                                    let claim = shroud_core::trace::Claim {
+                                        transcript,
+                                        params: &claim_data.params,
+                                        features: claim_data.features,
+                                        prev_w: &claim_data.prev_w,
+                                        next_w: &claim_data.next_w,
+                                        loss_mean_q: claim_data.loss_mean_q,
+                                        n_rows: claim_data.n_rows,
+                                    };
+                                    match shroud_core::trace::verify(&proof, &claim) {
+                                        Ok(()) => {
+                                            debug!(task = %task_id, epoch, "winner's proof verified");
+                                            true
+                                        }
+                                        Err(e) => {
+                                            warn!(task = %task_id, epoch, error = %e, "winner's proof failed verification");
+                                            false
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    warn!(task = %task_id, epoch, error = %e, "failed to decode proof blob");
+                                    false
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        warn!(task = %task_id, epoch, error = %e, "failed to fetch proof blob from DA");
+                        false
+                    }
+                }
+            }
+        } else {
+            // No winner commit yet — skip proof verification.
+            true
+        };
+        if ours == claimed && proof_valid {
+            debug!(task = %task_id, epoch, "claim reproduces locally and proof is valid; no dispute");
         } else {
             info!(
                 task = %task_id,
                 epoch,
                 claimed = %claimed,
                 ours = %ours,
-                "claim differs from local re-execution; re-arming the commit race"
+                proof_valid,
+                "claim differs or proof invalid; re-arming the commit race"
             );
             self.state.nudge(Work::Execute { task_id, epoch });
         }
