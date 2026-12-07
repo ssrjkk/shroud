@@ -936,3 +936,272 @@ mod tests {
         assert!(decode_step(&bytes[..8]).is_err());
     }
 }
+/// The claim data a prover stores alongside the proof, so a verifier can reconstruct the
+/// [`Claim`] without trusting the prover's arithmetic — only the blob's hash, which the chain
+/// already committed to via the transcript.
+///
+/// `transcript` is not here: it is recomputed from the public inputs the chain already carries
+/// (task, epoch, ctRoot, weight digests, node). The blob carries only what the chain does not:
+/// the hyperparameters, the weight vectors, the loss, and the row count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimData {
+    /// Hyperparameters, needed to re-run the update rule.
+    pub params: SgdParams,
+    /// Lane count, including the label lane.
+    pub features: usize,
+    /// Weights the epoch started from.
+    pub prev_w: Vec<i64>,
+    /// Weights the epoch ended with.
+    pub next_w: Vec<i64>,
+    /// Mean quantised loss, as committed in the trace digest.
+    pub loss_mean_q: i128,
+    /// Rows the epoch consumed.
+    pub n_rows: u64,
+}
+
+/// Serialize a proof and its claim data into a self-contained blob.
+///
+/// Layout (all integers big-endian, matching [`encode_step`]):
+/// ```text
+/// version u8 (0x01)
+/// proof: steps u32 | root [u8; 32] | openings_count u32
+///   per opening: index u32 | leaf_len u32 | leaf [u8] | path_len u32 | path [u8; 32 * path_len]
+/// claim: scale u32 | lr_q16 u32 | l2_q16 u32 | minibatch u32
+///        | features u32
+///        | prev_w_len u32 | prev_w [i64; prev_w_len]
+///        | next_w_len u32 | next_w [i64; next_w_len]
+///        | loss_mean_q i128 | n_rows u64
+/// ```
+///
+/// The version byte lets a future format change reject old blobs rather than misparse them.
+/// An encoding the prover picks for itself would be a consensus bug, so it is fixed here.
+#[must_use]
+pub fn encode_proof_blob(proof: &Proof, claim: &ClaimData) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(estimate_blob_size(proof, claim));
+    buf.push(0x01);
+    buf.extend_from_slice(&proof.steps.to_be_bytes());
+    buf.extend_from_slice(&proof.root);
+    buf.extend_from_slice(&(proof.openings.len() as u32).to_be_bytes());
+    for opening in &proof.openings {
+        buf.extend_from_slice(&opening.index.to_be_bytes());
+        buf.extend_from_slice(&(opening.leaf.len() as u32).to_be_bytes());
+        buf.extend_from_slice(&opening.leaf);
+        buf.extend_from_slice(&(opening.path.len() as u32).to_be_bytes());
+        for sibling in &opening.path {
+            buf.extend_from_slice(sibling);
+        }
+    }
+    buf.extend_from_slice(&claim.params.scale.to_be_bytes());
+    buf.extend_from_slice(&claim.params.lr_q16.to_be_bytes());
+    buf.extend_from_slice(&claim.params.l2_q16.to_be_bytes());
+    buf.extend_from_slice(&(claim.params.minibatch as u32).to_be_bytes());
+    buf.extend_from_slice(&(claim.features as u32).to_be_bytes());
+    buf.extend_from_slice(&(claim.prev_w.len() as u32).to_be_bytes());
+    for v in &claim.prev_w {
+        buf.extend_from_slice(&v.to_be_bytes());
+    }
+    buf.extend_from_slice(&(claim.next_w.len() as u32).to_be_bytes());
+    for v in &claim.next_w {
+        buf.extend_from_slice(&v.to_be_bytes());
+    }
+    buf.extend_from_slice(&claim.loss_mean_q.to_be_bytes());
+    buf.extend_from_slice(&claim.n_rows.to_be_bytes());
+    buf
+}
+
+/// Inverse of [`encode_proof_blob`]. Performs no arithmetic, only bounds-checked reading.
+pub fn decode_proof_blob(bytes: &[u8]) -> Result<(Proof, ClaimData)> {
+    let malformed = |reason: &'static str| CoreError::Malformed {
+        offset: 0,
+        reason: reason.to_string(),
+    };
+    if bytes.is_empty() {
+        return Err(malformed("empty proof blob"));
+    }
+    let version = bytes[0];
+    if version != 0x01 {
+        return Err(malformed("unsupported proof blob version"));
+    }
+    let mut at = 1usize;
+    if at + 4 > bytes.len() {
+        return Err(malformed("truncated proof steps"));
+    }
+    let steps = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    at += 4;
+    if at + 32 > bytes.len() {
+        return Err(malformed("truncated proof root"));
+    }
+    let mut root = [0u8; 32];
+    root.copy_from_slice(&bytes[at..at + 32]);
+    at += 32;
+    if at + 4 > bytes.len() {
+        return Err(malformed("truncated openings count"));
+    }
+    let openings_count =
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+    at += 4;
+    let mut openings = Vec::with_capacity(openings_count);
+    for _ in 0..openings_count {
+        if at + 4 > bytes.len() {
+            return Err(malformed("truncated opening index"));
+        }
+        let index = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        at += 4;
+        if at + 4 > bytes.len() {
+            return Err(malformed("truncated opening leaf length"));
+        }
+        let leaf_len =
+            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+        at += 4;
+        if at + leaf_len > bytes.len() {
+            return Err(malformed("truncated opening leaf"));
+        }
+        let leaf = bytes[at..at + leaf_len].to_vec();
+        at += leaf_len;
+        if at + 4 > bytes.len() {
+            return Err(malformed("truncated opening path length"));
+        }
+        let path_len =
+            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+        at += 4;
+        if at + path_len * 32 > bytes.len() {
+            return Err(malformed("truncated opening path"));
+        }
+        let mut path = Vec::with_capacity(path_len);
+        for _ in 0..path_len {
+            let mut sibling = [0u8; 32];
+            sibling.copy_from_slice(&bytes[at..at + 32]);
+            path.push(sibling);
+            at += 32;
+        }
+        openings.push(Opening { index, leaf, path });
+    }
+    let proof = Proof {
+        steps,
+        root,
+        openings,
+    };
+    if at + 16 > bytes.len() {
+        return Err(malformed("truncated claim params"));
+    }
+    let scale = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    at += 4;
+    let lr_q16 = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    at += 4;
+    let l2_q16 = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    at += 4;
+    let minibatch =
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+    at += 4;
+    if at + 4 > bytes.len() {
+        return Err(malformed("truncated claim features"));
+    }
+    let features =
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+    at += 4;
+    if at + 4 > bytes.len() {
+        return Err(malformed("truncated prev_w length"));
+    }
+    let prev_w_len =
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+    at += 4;
+    if at + prev_w_len * 8 > bytes.len() {
+        return Err(malformed("truncated prev_w"));
+    }
+    let mut prev_w = Vec::with_capacity(prev_w_len);
+    for _ in 0..prev_w_len {
+        let v = i64::from_be_bytes([
+            bytes[at],
+            bytes[at + 1],
+            bytes[at + 2],
+            bytes[at + 3],
+            bytes[at + 4],
+            bytes[at + 5],
+            bytes[at + 6],
+            bytes[at + 7],
+        ]);
+        prev_w.push(v);
+        at += 8;
+    }
+    if at + 4 > bytes.len() {
+        return Err(malformed("truncated next_w length"));
+    }
+    let next_w_len =
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+    at += 4;
+    if at + next_w_len * 8 > bytes.len() {
+        return Err(malformed("truncated next_w"));
+    }
+    let mut next_w = Vec::with_capacity(next_w_len);
+    for _ in 0..next_w_len {
+        let v = i64::from_be_bytes([
+            bytes[at],
+            bytes[at + 1],
+            bytes[at + 2],
+            bytes[at + 3],
+            bytes[at + 4],
+            bytes[at + 5],
+            bytes[at + 6],
+            bytes[at + 7],
+        ]);
+        next_w.push(v);
+        at += 8;
+    }
+    if at + 16 > bytes.len() {
+        return Err(malformed("truncated loss_mean_q"));
+    }
+    let mut loss_bytes = [0u8; 16];
+    loss_bytes.copy_from_slice(&bytes[at..at + 16]);
+    let loss_mean_q = i128::from_be_bytes(loss_bytes);
+    at += 16;
+    if at + 8 > bytes.len() {
+        return Err(malformed("truncated n_rows"));
+    }
+    let n_rows = u64::from_be_bytes([
+        bytes[at],
+        bytes[at + 1],
+        bytes[at + 2],
+        bytes[at + 3],
+        bytes[at + 4],
+        bytes[at + 5],
+        bytes[at + 6],
+        bytes[at + 7],
+    ]);
+    at += 8;
+    if at != bytes.len() {
+        return Err(malformed("trailing bytes in proof blob"));
+    }
+    let claim = ClaimData {
+        params: SgdParams {
+            scale,
+            lr_q16,
+            l2_q16,
+            minibatch,
+        },
+        features,
+        prev_w,
+        next_w,
+        loss_mean_q,
+        n_rows,
+    };
+    Ok((proof, claim))
+}
+
+fn estimate_blob_size(proof: &Proof, claim: &ClaimData) -> usize {
+    let openings_size: usize = proof
+        .openings
+        .iter()
+        .map(|o| 4 + 4 + o.leaf.len() + 4 + o.path.len() * 32)
+        .sum();
+    1 + 4 + 32
+        + 4
+        + openings_size
+        + 16
+        + 4
+        + 4
+        + claim.prev_w.len() * 8
+        + 4
+        + claim.next_w.len() * 8
+        + 16
+        + 8
+}
