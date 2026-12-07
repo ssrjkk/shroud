@@ -5,7 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="theme-color" content="#0e3a7a" />
 <title data-i18n="pro.title">Протокол — Shroud: архитектура, контракты, SDK, узел, запуск</title>
-<meta name="description" data-i18n-desc="pro.desc" content="Полное описание протокола Shroud: trust model, ключи, 29 шагов, автомат состояний, FHE, атаки, выплаты, контракты, SDK, узел, devnet, roadmap." />
+<meta name="description" data-i18n-desc="pro.desc" content="Полное описание протокола Shroud: модель доверия, ключи, 29 шагов, автомат состояний, FHE, атаки, выплаты, контракты, SDK, узел, devnet." />
+<link rel="canonical" href="https://ssrjkk.github.io/shroud/protocol.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Shroud" />
+<meta property="og:title" content="Protocol — Shroud: architecture, contracts, SDK, node, launch" />
+<meta property="og:description" content="The full Shroud protocol: trust model, keys, 29 steps, state machine, FHE, attacks, payouts, contracts, SDK, node, devnet." />
+<meta property="og:url" content="https://ssrjkk.github.io/shroud/protocol.html" />
+<meta property="og:image" content="https://ssrjkk.github.io/shroud/assets/og-card.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Shroud — blueprint share card" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Protocol — Shroud: architecture, contracts, SDK, node, launch" />
+<meta name="twitter:description" content="The full Shroud protocol: trust model, keys, 29 steps, state machine, FHE, attacks, payouts, contracts, SDK, node, devnet." />
+<meta name="twitter:image" content="https://ssrjkk.github.io/shroud/assets/og-card.png" />
 <script>try{var t=localStorage.getItem("shroud-theme");if(t)document.documentElement.setAttribute("data-theme",t);else if(window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches)document.documentElement.setAttribute("data-theme","paper");var l=localStorage.getItem("shroud-lang");if(l==="ru"||l==="en")document.documentElement.lang=l;var md=localStorage.getItem("shroud-mode");if(md==="pro"||md==="new")document.documentElement.setAttribute("data-mode",md);}catch(e){}</script>
 <link rel="stylesheet" href="./assets/style.css" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Crect width='38' height='38' fill='%230E3A7A'/%3E%3Ctext x='19' y='27' font-family='Arial' font-weight='bold' font-size='21' fill='%23FFFFFF' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E" />
@@ -143,6 +157,14 @@
 <span class="c"># site</span>             cd web &amp;&amp; python -m http.server 4173</pre></div>
 </section>
 
+<section class="sect" style="padding-bottom:40px">
+  <div class="sect-head"><span class="sect-num" data-i18n="pro.s07n">07 / ROAD</span><h2 class="sect-title" data-i18n="pro.s07t">Сделано и дальше</h2></div>
+  <div class="cols2">
+    <div class="card rv" style="border-left:6px solid var(--good)"><span class="tag green">DONE</span><h3 data-i18n="pro.rd1">Ядро готово</h3><p data-i18n="pro.rd1p">FSM + эскроу + каналы + threshold-reveal + таймлоки; кворум споров со слэшем бонда + commit-reveal репортов и PoP-привязкой BLS-ключей; бонд взносов (opt-in); детерминированный движок + tfhe-rs; SDK с key-pin и DA-закалкой; бот с покрытием; devnet; fuzz и газ-снапшот.</p></div>
+    <div class="card rv" style="border-left:6px solid var(--warn)"><span class="tag line">NEXT · 3–4</span><h3 data-i18n="pro.rd2">Доказательства и экономика</h3><p data-i18n="pro.rd2p">zkVM-гость поверх 8-полевого транскрипта + рекурсивная агрегация (ончейн-проверка буквально); stake-взвешенные ре-экзекьюторы со слэшем в обе стороны, Gateway re-encryption, Foundry-инварианты, бенчмарки CPU/GPU.</p></div>
+  </div>
+  <p style="margin-top:16px"><span data-i18n="pro.docs">Документы: 01-architecture · 02-cryptography · 03-proof-of-compute · 04-threat-model · 05-honest-limitations.</span> <a href="https://github.com/ssrjkk/shroud/tree/HEAD/docs">docs →</a></p>
+</section>
 <section class="sect only-pro">
   <div class="sect-head"><span class="sect-num" data-i18n="pro.pxn">08 / PARAMS</span><h2 class="sect-title" data-i18n="pro.pxt">Параметры для прошаренных</h2></div>
   <div class="tblwrap rv"><table class="tbl">
@@ -155,14 +177,7 @@
   </table></div>
 </section>
 
-<section class="sect" style="padding-bottom:40px">
-  <div class="sect-head"><span class="sect-num" data-i18n="pro.s07n">07 / ROAD</span><h2 class="sect-title" data-i18n="pro.s07t">Сделано и дальше</h2></div>
-  <div class="cols2">
-    <div class="card rv" style="border-left:6px solid var(--good)"><span class="tag green">DONE</span><h3 data-i18n="pro.rd1">Ядро готово</h3><p data-i18n="pro.rd1p">FSM + эскроу + каналы + threshold-reveal + таймлоки; кворум споров со слэшем бонда + commit-reveal репортов и PoP-привязкой BLS-ключей; бонд взносов (opt-in); детерминированный движок + tfhe-rs; SDK с key-pin и DA-закалкой; бот с покрытием; devnet; fuzz и газ-снапшот.</p></div>
-    <div class="card rv" style="border-left:6px solid var(--warn)"><span class="tag line">NEXT · 3–4</span><h3 data-i18n="pro.rd2">Доказательства и экономика</h3><p data-i18n="pro.rd2p">zkVM-гость поверх 8-полевого транскрипта + рекурсивная агрегация (ончейн-проверка буквально); stake-взвешенные ре-экзекьюторы со слэшем в обе стороны, Gateway re-encryption, Foundry-инварианты, бенчмарки CPU/GPU.</p></div>
-  </div>
-  <p style="margin-top:16px"><span data-i18n="pro.docs">Документы: 01-architecture · 02-cryptography · 03-proof-of-compute · 04-threat-model · 05-honest-limitations.</span> <a href="https://github.com/ssrjkk/shroud/tree/HEAD/docs">docs →</a></p>
-</section>
+
 </main>
 
 <footer class="foot"><div class="foot-in">

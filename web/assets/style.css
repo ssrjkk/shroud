@@ -75,7 +75,7 @@ pre.code .c{color:#8fa5c4}pre.code .k{color:var(--screen-acc)}
 .iconbtn .g-sun{display:none}
 :root[data-theme="paper"] .iconbtn .g-sun{display:inline}
 :root[data-theme="paper"] .iconbtn .g-moon{display:none}
-.burger{display:none;background:none;border:1px solid var(--line);color:var(--ink);padding:8px 10px;font-family:var(--disp);font-weight:700;font-size:12px;cursor:pointer}
+.burger{display:none;background:none;border:1px solid var(--line);color:var(--ink);padding:8px 10px;min-height:44px;font-family:var(--disp);font-weight:700;font-size:12px;cursor:pointer}
 
 /* --- герой: чертёжный лист --- */
 .hero{border-bottom:2px solid var(--line);
@@ -86,7 +86,7 @@ pre.code .c{color:#8fa5c4}pre.code .k{color:var(--screen-acc)}
 }
 :root[data-theme="ink"] .hero{--hair:rgba(242,245,250,.09)}
 :root[data-theme="paper"] .hero{--hair:rgba(14,58,122,.10)}
-.hero-in{max-width:var(--max);margin:0 auto;padding:52px 24px 0;display:grid;grid-template-columns:1.35fr .9fr}
+.hero-in{max-width:var(--max);margin:0 auto;padding:52px 24px 0;display:grid;grid-template-columns:1.35fr .9fr;align-items:start}
 .hero-left{padding:0 40px 44px 0;border-right:1px solid var(--line)}
 .kicker{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:10px;margin:0 0 20px}
 .kicker::before{content:"";width:26px;height:2px;background:var(--acc);display:inline-block;flex:none}
@@ -165,6 +165,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl td{padding:11px 16px;border-bottom:1px solid var(--hair);vertical-align:top}
 .tbl tr:last-child td{border-bottom:0}
 .tbl td:first-child{font-weight:600}
+/* на узких экранах колонка и так тесная — перенос оставляем как есть */
+@media (min-width:720px){.tbl td:first-child code{white-space:nowrap}}
 .stamp{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.06em;
   padding:2px 7px;border:1px solid currentColor;white-space:nowrap;font-weight:700}
 .stamp.ok{color:var(--good)}.stamp.no{color:var(--bad)}.stamp.mid{color:var(--warn)}
@@ -300,7 +302,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 }
 @media(max-width:560px){.hero-facts{grid-template-columns:1fr}.hero-facts div{border-right:0;border-bottom:1px solid var(--line)}
 .seg button{min-height:44px;padding:10px 14px}
-.nav a{padding:12px 11px}
+.nav a{padding:12px 14px;min-height:44px;display:flex;align-items:center}
 .btn{min-height:44px}
 .iconbtn{width:44px;height:44px}}
 

@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test a11y.test.mjs && node a11y.mjs"
+    "test": "node --test a11y.test.mjs && node a11y.mjs && node meta.mjs"
   },
   "devDependencies": {
     "parse5": "8.0.0"
