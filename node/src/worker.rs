@@ -510,7 +510,8 @@ impl Worker {
             me.0,
         );
         let security_bits = self.cfg.stark.security_bits;
-        let opening_count = shroud_core::trace::openings_for(output.trace_steps.len(), security_bits);
+        let opening_count =
+            shroud_core::trace::openings_for(output.trace_steps.len(), security_bits);
         let proof = shroud_core::trace::prove(&output.trace_steps, &transcript, opening_count);
         let claim_data = shroud_core::trace::ClaimData {
             params: shroud_core::sgd::SgdParams {
@@ -520,7 +521,11 @@ impl Worker {
                 minibatch: inputs.minibatch,
             },
             features: inputs.features,
-            prev_w: inputs.prev_weights.as_ref().map(|w| w.signed()).unwrap_or_default(),
+            prev_w: inputs
+                .prev_weights
+                .as_ref()
+                .map(|w| w.signed())
+                .unwrap_or_default(),
             next_w: output.weights.clone().signed(),
             loss_mean_q: output.loss_mean_q.unwrap_or(0),
             n_rows: output.rows,

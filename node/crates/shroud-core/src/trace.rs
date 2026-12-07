@@ -1193,7 +1193,8 @@ fn estimate_blob_size(proof: &Proof, claim: &ClaimData) -> usize {
         .iter()
         .map(|o| 4 + 4 + o.leaf.len() + 4 + o.path.len() * 32)
         .sum();
-    1 + 4 + 32
+    1 + 4
+        + 32
         + 4
         + openings_size
         + 16
