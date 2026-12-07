@@ -192,7 +192,9 @@ async function main() {
   }
   if (!done.a.verified || !done.b.verified) throw new Error("a commit is not verified");
   for (const [who, c] of [["A", done.a], ["B", done.b]] as const) {
-    if (!String(c.proof).startsWith("0x53544152")) throw new Error(`${who} proof lacks the STAR prefix`);
+    // Wave П.1: proof is now a 32-byte trace root, not a STAR-prefixed reference.
+    const proof = String(c.proof);
+    if (proof.length !== 66 || proof === ethers.ZeroHash) throw new Error(`${who} proof is not a valid 32-byte trace root`);
     if (String(c.metricsCid) === ethers.ZeroHash) throw new Error(`${who} committed empty metrics`);
   }
   // The commit carries the *computed* epoch weights, not the seed: one gradient step moves
