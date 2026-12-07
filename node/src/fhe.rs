@@ -836,6 +836,7 @@ mod tfhe_backend {
                 metrics_bytes,
                 loss_mean_q: None,
                 rows: n_rows,
+                trace_steps: Vec::new(),
             })
         }
     }

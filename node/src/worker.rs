@@ -520,7 +520,7 @@ impl Worker {
                 l2_q16: inputs.l2_q16,
                 minibatch: inputs.minibatch,
             },
-            features: inputs.features,
+            features: inputs.features as usize,
             prev_w: inputs
                 .prev_weights
                 .as_ref()
