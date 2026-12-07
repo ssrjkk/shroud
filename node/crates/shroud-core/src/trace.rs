@@ -367,8 +367,8 @@ pub fn opening_indices(
         let h = keccak256(&buf);
         let mut word = [0u8; 8];
         word.copy_from_slice(&h[..8]);
-        let index = usize::try_from(u64::from_be_bytes(word) % steps as u64)
-            .unwrap_or_else(|_| steps - 1);
+        let index =
+            usize::try_from(u64::from_be_bytes(word) % steps as u64).unwrap_or_else(|_| steps - 1);
         if !out.contains(&index) {
             out.push(index);
         }
@@ -467,7 +467,9 @@ pub fn verify(proof: &Proof, claim: &Claim<'_>) -> Result<()> {
         .map(|o| usize::try_from(o.index).unwrap_or(usize::MAX))
         .collect();
     if revealed != expected {
-        return Err(malformed("openings are not the ones this transcript derives"));
+        return Err(malformed(
+            "openings are not the ones this transcript derives",
+        ));
     }
     let mut previous: Option<(usize, Vec<i64>, i128)> = None;
     for opening in &proof.openings {
@@ -493,7 +495,9 @@ pub fn verify(proof: &Proof, claim: &Claim<'_>) -> Result<()> {
             });
         }
         if step.rows != rows_of_step(index, steps, claim.n_rows, claim.params.minibatch) {
-            return Err(malformed("revealed step covers a different batch than the epoch shape"));
+            return Err(malformed(
+                "revealed step covers a different batch than the epoch shape",
+            ));
         }
         // Re-run the batch. `before` is frozen for the whole batch, exactly as in the engine:
         // the weights only move when the accumulators are applied.
@@ -582,7 +586,9 @@ mod tests {
 
     /// `rows` rows of two inputs and a label, nothing special about them.
     fn values_for(rows: u64) -> Vec<u64> {
-        (0..rows * FEATURES as u64).map(|i| 10_000 + i * 37).collect()
+        (0..rows * FEATURES as u64)
+            .map(|i| 10_000 + i * 37)
+            .collect()
     }
 
     struct Harness {
@@ -656,12 +662,32 @@ mod tests {
         assert_eq!(rows_of_step(1, 2, 8, 4), 4);
         assert_eq!(rows_of_step(0, 3, 9, 4), 4, "only the last step is partial");
         assert_eq!(rows_of_step(2, 3, 9, 4), 1);
-        assert_eq!(rows_of_step(0, 1, 3, 8), 3, "one batch larger than the epoch");
-        assert_eq!(rows_of_step(7, 8, 8, 0), 1, "minibatch 0 means one row per update");
+        assert_eq!(
+            rows_of_step(0, 1, 3, 8),
+            3,
+            "one batch larger than the epoch"
+        );
+        assert_eq!(
+            rows_of_step(7, 8, 8, 0),
+            1,
+            "minibatch 0 means one row per update"
+        );
 
-        assert_eq!(openings_for(3, 128), 3, "a short trace is checked completely");
-        assert_eq!(openings_for(1_000, 128), 307, "about 2.4 openings per security bit");
-        assert_eq!(openings_for(1_000, 0), 2, "never fewer than the two anchors");
+        assert_eq!(
+            openings_for(3, 128),
+            3,
+            "a short trace is checked completely"
+        );
+        assert_eq!(
+            openings_for(1_000, 128),
+            307,
+            "about 2.4 openings per security bit"
+        );
+        assert_eq!(
+            openings_for(1_000, 0),
+            2,
+            "never fewer than the two anchors"
+        );
     }
 
     #[test]
@@ -744,7 +770,11 @@ mod tests {
         assert!(a.iter().all(|i| *i < 16));
         assert_eq!(a[0], 0);
         assert_eq!(a[5], 15, "the last step is always in the set");
-        assert_eq!(opening_indices(&h.transcript, &root, 4, 40).len(), 4, "capped");
+        assert_eq!(
+            opening_indices(&h.transcript, &root, 4, 40).len(),
+            4,
+            "capped"
+        );
         assert_eq!(opening_indices(&h.transcript, &root, 1, 8), vec![0]);
         assert_eq!(opening_indices(&h.transcript, &root, 9, 1), vec![0, 8]);
         assert!(opening_indices(&h.transcript, &root, 0, 8).is_empty());
@@ -815,13 +845,19 @@ mod tests {
 
         let mut other_root = base.clone();
         other_root.root = [7u8; 32];
-        assert!(verify(&other_root, &claim).is_err(), "root is not the trace's");
+        assert!(
+            verify(&other_root, &claim).is_err(),
+            "root is not the trace's"
+        );
 
         let mut next = h.next_w.clone();
         next[0] += 1;
         let mut wrong_end = claim_of(&h, &p);
         wrong_end.next_w = &next;
-        assert!(verify(&base, &wrong_end).is_err(), "the last step is anchored");
+        assert!(
+            verify(&base, &wrong_end).is_err(),
+            "the last step is anchored"
+        );
     }
 
     #[test]
@@ -886,7 +922,10 @@ mod tests {
         let proof = prove(&h.steps, &h.transcript, h.steps.len());
         let mut claim = claim_of(&h, &p);
         claim.features = 0;
-        assert!(verify(&proof, &claim).is_err(), "a zero chunk width must not panic");
+        assert!(
+            verify(&proof, &claim).is_err(),
+            "a zero chunk width must not panic"
+        );
     }
 
     #[test]
