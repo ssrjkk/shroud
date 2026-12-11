@@ -50,6 +50,8 @@
                            "@fastify/busboy":  "3.2.2",
                            "glob":  "14.0.2",
                            "minimatch":  "11.0.1",
-                           "follow-redirects":  "1.16.2"
+                           "follow-redirects":  "1.16.2",
+                           "ethers": {"ws": "8.23.2"},
+                           "hardhat": {"ws": "7.5.14"}
                        }
 }
