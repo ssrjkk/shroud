@@ -328,12 +328,26 @@
     return true;
   }
 
+  function q16Input(id, fallback) {
+    var raw = $(id).value.trim();
+    if (raw && !/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) {
+      throw new Error(t("lab.e." + id + "range"));
+    }
+    var value = raw ? Number(raw) : fallback;
+    var scaled = Math.round(value * 65536);
+    if (!Number.isFinite(scaled) || scaled < 0 || scaled > 0xffffffff) {
+      throw new Error(t("lab.e." + id + "range"));
+    }
+    return scaled;
+  }
+
   function hyper() {
-    return {
-      lrQ16: Math.round((parseFloat($("lr").value) || 0.05) * 65536),
-      l2Q16: Math.round((parseFloat($("l2").value) || 0) * 65536),
-      mb: Math.max(1, parseInt($("minibatch").value, 10) || 8)
-    };
+    var raw = $("minibatch").value.trim();
+    var mb = raw ? Number(raw) : 8;
+    if ($("minibatch").validity.badInput || !Number.isInteger(mb) || mb < 1 || mb > 0xffffffff) {
+      throw new Error(t("lab.e.mbrange"));
+    }
+    return { lrQ16: q16Input("lr", 0.05), l2Q16: q16Input("l2", 0), mb: mb };
   }
 
   function doExec() {
@@ -376,7 +390,7 @@
     // running — the same silent mismatch class as the scale/CSV stale guard above.
     if (S.execHyper !== undefined && S.execHyper !== null &&
         (S.execHyper.lrQ16 !== h.lrQ16 || S.execHyper.l2Q16 !== h.l2Q16 || S.execHyper.mb !== h.mb)) {
-      throw new Error(t("lab.e.stale"));
+      throw new Error(t("lab.e.hyperstale"));
     }
     var taskHex = "0x" + C.hex(C.keccak256Bytes(asciiBytes("demo-task-" + S.taskId))).slice(0, 64);
     var nextD = C.weightsDigest(S.prevLanes);
