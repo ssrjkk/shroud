@@ -54,21 +54,29 @@
 <main id="main">
 <section class="hero"><div class="hero-in">
   <div class="hero-left">
-    <p class="kicker" data-i18n="idx.kick">fhEVM · FHE · STARK · потоковые выплаты</p>
-    <h1 class="display" data-i18n-html="idx.h1">Обучай модель на чужих <span class="acc">зашифрованных</span> данных — <span class="line2">не видя их.</span></h1>
-    <p class="lede" data-i18n-html="idx.lede">Shroud — app-chain на полностью гомоморфном шифровании. Покупатель кладёт бюджет в <strong>эскроу</strong>, в боевом пути узлы считают обучение <strong>по шифротексту</strong>, каждая эпоха фиксируется <strong>proof-of-compute дайджестом</strong>, который можно перепроверить и отклонить, а выплаты текут <strong>потоковыми каналами</strong>. Продай ценность данных, не раскрывая данные.</p>
+    <p class="kicker" data-i18n="idx.kick">Исследовательский прототип · браузерное демо</p>
+    <h1 class="display" data-i18n-html="idx.h1">Обучение моделей <span class="acc">без раскрытия</span> исходных данных</h1>
+    <p class="lede" data-i18n-html="idx.lede">Shroud исследует, как обучать модели на зашифрованных данных. В браузере можно пройти пример на тестовых строках, посмотреть веса модели и пример расчёта выплат.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="./playground.html" data-i18n="idx.cta1">Открыть лабораторию</a>
+      <a class="btn btn-primary" href="./playground.html" data-i18n="idx.cta1">Запустить демо</a>
       <a class="btn btn-ghost" href="./protocol.html" data-i18n="idx.cta2">Читать протокол</a>
     </div>
-    <div class="notice warn hero-warn" data-i18n-html="idx.audit">Не аудировано — не использовать с реальными деньгами. <a href="./security.html">Почему</a></div>
-    <div class="hero-facts">
+    <div class="notice warn hero-warn" data-i18n-html="idx.audit">Демо работает локально. Оно не запускает боевое обучение, сетевые транзакции или выплаты. Код не аудирован. <a href="./security.html">Ограничения</a></div>
+    <div class="hero-facts only-pro">
       <a href="https://github.com/ssrjkk/shroud/actions"><b>CI</b><span data-i18n="idx.f1s">тесты: статус в CI</span></a>
       <div><b>5</b><span data-i18n="idx.f2s">контрактов: эскроу · каналы · раскрытие</span></div>
       <div><b>200</b><span data-i18n="idx.f3s">выплат за вызов settleFrom</span></div>
     </div>
   </div>
-  <aside class="hero-right spec">
+  <aside class="hero-right spec only-new">
+    <div class="spec-head"><span data-i18n="idx.demo.head">Что можно проверить</span><span>DEMO</span></div>
+    <table>
+      <tr><td data-i18n="idx.demo.a">Данные</td><td data-i18n="idx.demo.av">Начните с готового набора, без регистрации и своих файлов.</td></tr>
+      <tr><td data-i18n="idx.demo.b">Обучение</td><td data-i18n="idx.demo.bv">Сравните веса до и после шага в браузере.</td></tr>
+      <tr><td data-i18n="idx.demo.c">Расчёт</td><td data-i18n="idx.demo.cv">Посмотрите пример расчёта выплат. Деньги не переводятся.</td></tr>
+    </table>
+  </aside>
+  <aside class="hero-right spec only-pro">
     <div class="spec-head"><span data-i18n="idx.sp.head">Спецификация / выпуск 01</span><span>SHR-2026</span></div>
     <table>
       <tr><td data-i18n="idx.sp.r1k">Цепочка</td><td data-i18n="idx.sp.r1v">fhEVM L3, эскроу в USDC, FSM задачи: Opening → Collecting → Sealed → Epoch → Settling → Revealing → Disclosed</td></tr>
