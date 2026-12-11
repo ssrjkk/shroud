@@ -9,7 +9,7 @@ const html = load("../playground.html");
 const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => {
   const handlers = new Map();
   return [m[1], {
-    value: "", textContent: "", innerHTML: "",
+    value: "", textContent: "", innerHTML: "", validity: { badInput: false },
     addEventListener: (type, fn) => handlers.set(type, fn),
     send: (type) => { assert.ok(handlers.has(type), m[1] + ":" + type); handlers.get(type)(); },
   }];
@@ -87,4 +87,18 @@ el("taskId").value = "99"; el("taskId").send("input");
 const beforeDraft = artifacts.length;
 click("proofBtn"); click("reportBtn");
 assert.equal(artifacts.length, beforeDraft, "a draft task cannot relabel a previous result");
+el("lr").value = "0";
+el("lr").send("input");
+click("runAll");
+const zeroRate = await report();
+assert.deepEqual(zeroRate.lanes, [0, 0, 0], "explicit zero learning rate must not change the initial weights");
+el("lr").value = "0.05abc";
+el("lr").send("input");
+click("runAll");
+assert.match(el("msg0").innerHTML, /lab\.e\.lrrange/);
+el("lr").value = "0.05";
+el("minibatch").value = "";
+el("minibatch").validity.badInput = true;
+click("runAll");
+assert.match(el("msg0").innerHTML, /lab\.e\.mbrange/);
 console.log("Shroud lab lifecycle regression: OK");
