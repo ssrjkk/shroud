@@ -1,0 +1,63 @@
+<!doctype html>
+<!--
+  Source of web/assets/og-card.png (1200x630). Not published: Pages uploads web/ only.
+  Render with: node web/scripts/render-og.mjs
+  Palette and type come from web/assets/style.css tokens for the ink theme, so the card
+  and the site stay the same object. Keep copy factual; every number here is asserted
+  elsewhere in the repo (docs/04 threat model count, protocol step count).
+-->
+<meta charset="utf-8" />
+<style>
+  :root {
+    --bg: #0e3a7a; --panel: #0a2a5c; --ink: #f2f5fa; --mut: #b9cbe4;
+    --line: rgba(242, 245, 250, .85); --hair: rgba(242, 245, 250, .22);
+    --disp: "Helvetica Neue", Helvetica, Arial, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0 }
+  html, body { width: 1200px; height: 630px; overflow: hidden }
+  body {
+    background: var(--bg); color: var(--ink); font-family: var(--disp);
+    background-image: linear-gradient(var(--hair) 1px, transparent 1px),
+      linear-gradient(90deg, var(--hair) 1px, transparent 1px);
+    background-size: 40px 40px, 40px 40px; background-position: -1px -1px;
+    position: relative; padding: 56px 64px; display: flex; flex-direction: column;
+  }
+  /* registration marks, same idea as the site's blueprint frame */
+  i.mark { position: absolute; width: 18px; height: 18px; border: 0 solid var(--line) }
+  i.tl { left: 22px; top: 22px; border-left-width: 2px; border-top-width: 2px }
+  i.tr { right: 22px; top: 22px; border-right-width: 2px; border-top-width: 2px }
+  i.bl { left: 22px; bottom: 22px; border-left-width: 2px; border-bottom-width: 2px }
+  i.br { right: 22px; bottom: 22px; border-right-width: 2px; border-bottom-width: 2px }
+  .head { display: flex; justify-content: space-between; font-family: var(--mono);
+    font-size: 17px; letter-spacing: .08em; color: var(--mut) }
+  h1 { font-size: 118px; font-weight: 800; letter-spacing: -.02em; line-height: .95; margin-top: 26px }
+  .sub { font-size: 40px; font-weight: 700; line-height: 1.2; margin-top: 16px }
+  .lede { font-size: 22px; color: var(--mut); margin-top: 14px; letter-spacing: .01em }
+  .flow { display: flex; align-items: center; gap: 12px; margin: auto 0 44px;
+    font-family: var(--mono); font-size: 18px; color: var(--mut) }
+  .flow b { color: var(--ink); font-weight: 700; border: 1px solid var(--hair);
+    background: var(--panel); padding: 7px 12px }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line);
+    background: var(--panel) }
+  .facts div { padding: 18px 22px; border-right: 1px solid var(--hair) }
+  .facts div:last-child { border-right: 0 }
+  .facts b { display: block; font-size: 42px; font-weight: 800; line-height: 1 }
+  .facts span { font-size: 17px; color: var(--mut) }
+  .foot { display: flex; justify-content: space-between; font-family: var(--mono);
+    font-size: 17px; color: var(--mut); padding-top: 20px }
+</style>
+<i class="mark tl"></i><i class="mark tr"></i><i class="mark bl"></i><i class="mark br"></i>
+<div class="head"><span>SHR-2026-01</span><span>fhEVM L3 · reference implementation</span></div>
+<h1>Shroud</h1>
+<div class="sub">Programmable ML over encrypted data</div>
+<div class="lede">Escrow payouts · STARK transcript + fraud disputes · the same math runs in your browser</div>
+<div class="flow">
+  <b>plaintext</b>→<b>ciphertext</b>→<b>CID on-chain</b>→<b>epoch exec</b>→<b>transcript</b>→<b>payout</b>
+</div>
+<div class="facts">
+  <div><b>63</b><span>published findings, none hidden</span></div>
+  <div><b>29</b><span>steps from task to payout</span></div>
+  <div><b>0</b><span>plaintext bytes stored on-chain</span></div>
+</div>
+<div class="foot"><span>github.com/ssrjkk/shroud</span><span>ssrjkk.github.io/shroud</span></div>

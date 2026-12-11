@@ -11,9 +11,11 @@ on:
 
 permissions: {}
 
+# cancel-in-progress would kill a deploy that already uploaded its artifact: the
+# Pages service then finishes from a half-known state. Queue instead of cancel.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
