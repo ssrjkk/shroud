@@ -120,7 +120,7 @@
       "<tr><td>" + esc(t("lab.j.pools")) + "</td><td>" + Math.floor(S.budget * 0.8) + " / " + Math.floor(S.budget * 0.15) + " / " + (S.budget - Math.floor(S.budget * 0.8) - Math.floor(S.budget * 0.15)) + "</td></tr>" +
       "<tr><td>" + esc(t("lab.j.weights")) + "</td><td>[" + w0.join(", ") + "]</td></tr>" +
       "<tr><td>" + esc(t("lab.j.wd")) + "</td><td>" + esc(short(wd)) + "</td></tr>" +
-      "<tr><td>" + esc(t("lab.j.trace")) + "</td><td>" + esc(short(S.prevTrace)) + "</td></tr></table>";
+      "<tr><td>" + esc(t("lab.j.trace")) + "</td><td>" + esc(short(S.lastProof ? S.prevTrace : "")) + "</td></tr></table>";
     html += "<h2>" + esc(t("lab.j.how")) + "</h2><div class=\"lout\">" + esc(t("lab.j.howv")) + "</div>";
     $("ledger").innerHTML = html;
   }
@@ -203,6 +203,54 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
   }
 
+  // Clear both the data model and its rendered value; the language switch
+  // rerenders S.view and must not bring a previous result back.
+  var outputDefaults = {
+    preview: ["preview", "lab.prev0", "msg1"], enc: ["encOut", "lab.enc0", "msg2"],
+    task: ["taskOut", "lab.task0", "msg3"], exec: ["execOut", "lab.exec0", "msg4"],
+    proof: ["proofOut", "lab.proof0", "msg5"], settle: ["settleOut", "lab.settle0", "msg6"],
+    simple: ["simpleOut", "lab.simple0", "msg0"]
+  };
+
+  function clearViews(keys) {
+    keys.forEach(function (key) {
+      S.view[key] = null;
+      var parts = outputDefaults[key], el = $(parts[0]);
+      if (el) el.textContent = t(parts[1]);
+      err(parts[2], "");
+    });
+    if (keys.indexOf("proof") >= 0 && $("rawOut")) $("rawOut").textContent = "—";
+  }
+
+  function invalidateProof() {
+    S.lastProof = "";
+    clearViews(["proof", "settle", "simple"]);
+  }
+
+  function resetTraining() {
+    S.prevLanes = zeros(S.features);
+    S.epoch = 0;
+    S.prevTrace = "0x" + "00".repeat(32);
+    S.lastLoss = "0";
+    S.execHyper = null;
+    invalidateProof();
+    clearViews(["exec"]);
+  }
+
+  function resetTask() {
+    resetTraining();
+    clearViews(["task"]);
+  }
+
+  function resetDataset() {
+    S.rows = []; S.shardBytes = null;
+    S.cid = ""; S.ctDigest = ""; S.pin = ""; S.ctRoot = "";
+    S.leaves = []; S.encScale = undefined; S.encRowsKey = undefined;
+    resetTask();
+    clearViews(["preview", "enc"]);
+    renderLedger();
+  }
+
   /* --- шаги --- */
 
   function doParse() {
@@ -211,10 +259,10 @@
     if (fWant && fWant !== parsed.features) {
       throw new Error(t("lab.e.featmis") + parsed.features + t("lab.e.featmis2") + fWant + t("lab.e.featmis3"));
     }
+    resetDataset();
     S.rows = parsed.rows; S.features = parsed.features;
     S.scale = Math.max(1, parseInt($("scale").value, 10) || 1000);
-    S.prevLanes = zeros(S.features); S.epoch = 0;
-    S.prevTrace = "0x" + "00".repeat(32); S.lastProof = "";
+    S.prevLanes = zeros(S.features);
     var head = S.rows.slice(0, 8).map(function (r) { return r.join(", "); }).join("\n");
     S.view.preview = { n: S.rows.length, f: S.features, head: head, rest: Math.max(0, S.rows.length - 8) };
     renderPreview(); renderLedger();
@@ -249,7 +297,7 @@
     // A new shard restarts training: carrying trained lanes or an epoch count
     // across re-encryption would mix the fresh ctRoot with stale weights in
     // the next proof (silent digest mismatch against any re-execution).
-    S.prevLanes = zeros(S.features); S.epoch = 0; S.execHyper = null;
+    resetTask();
     S.leaves = [{ index: 0, cid: cid, ct: pin }];
     S.view.enc = { bytes: bytes.length, commit: commit, cid: cid, pin: pin, ctRoot: ctRoot };
     renderEnc(); renderLedger();
@@ -271,7 +319,9 @@
   }
 
   function doTask() {
+    if (!S.shardBytes) throw new Error(t("lab.m.nodata"));
     readTaskInputs();
+    resetTraining();
     var c = Math.floor(S.budget * 0.8), nd = Math.floor(S.budget * 0.15), tm = S.budget - c - nd;
     S.view.task = { budget: S.budget, c: c, nd: nd, perEpoch: (nd / S.epochs).toFixed(2), tm: tm };
     renderTask(); renderLedger();
@@ -290,6 +340,7 @@
     if (S.epoch >= S.epochs) throw new Error(t("lab.e.epochlimit"));
     if (!S.rows.length) throw new Error(t("lab.m.noexecdata"));
     if (!S.shardBytes) throw new Error(t("lab.m.nodata"));
+    if (!S.view.task) throw new Error(t("lab.e.taskfirst"));
     // Scale/CSV changed after encrypt → shard bytes and SGD input would diverge silently.
     if (S.encScale !== undefined && S.encScale !== S.scale) throw new Error(t("lab.e.stale"));
     if (S.encRowsKey !== undefined && S.encRowsKey !== JSON.stringify(S.rows)) throw new Error(t("lab.e.stale"));
@@ -301,11 +352,12 @@
     // Snapshot the hyperparams this execution actually ran with: doProof re-reads
     // the inputs live, and silently binding a digest to never-executed values
     // would look identical to a verified run.
-    S.execHyper = { lrQ16: h.lrQ16, l2Q16: h.l2Q16, mb: h.mb };
     var res = C.referenceStep({
       features: S.features, scale: S.scale, lrQ16: h.lrQ16, l2Q16: h.l2Q16,
       minibatch: h.mb, prevLanes: S.prevLanes.slice(), shards: [flat]
     });
+    invalidateProof();
+    S.execHyper = { lrQ16: h.lrQ16, l2Q16: h.l2Q16, mb: h.mb };
     S.prevLanes = res.lanes; S.lastLoss = res.lossMeanQ;
     var dg = C.weightsDigest(res.lanes);
     var file = C.encodeWeights(S.features, res.lanes);
@@ -319,7 +371,6 @@
   function doProof() {
     if (!S.cid) throw new Error(t("lab.m.nocid"));
     if (!S.epoch) throw new Error(t("lab.m.noepoch"));
-    readTaskInputs();
     var h = hyper();
     // Hyperparams edited after exec would be bound into the digest without ever
     // running — the same silent mismatch class as the scale/CSV stale guard above.
@@ -346,7 +397,6 @@
 
   function doSettle() {
     if (!S.epoch) throw new Error(t("lab.m.noepoch"));
-    readTaskInputs();
     var c = Math.floor(S.budget * 0.8), nd = Math.floor(S.budget * 0.15), tm = S.budget - c - nd;
     var perEpoch = nd / S.epochs;
     // Linear like the chain (Dividend.weight): rows times liveness. The lab has no
@@ -380,6 +430,17 @@
       if (!p) return;
       $("csv").value = p.csv;
       $("features").value = p.features;
+      resetDataset();
+    });
+
+    ["csv", "features", "scale"].forEach(function (id) {
+      $(id).addEventListener("input", resetDataset);
+    });
+    ["budget", "epochs", "chainId", "taskId", "cipherTask", "seed", "prevDigest"].forEach(function (id) {
+      $(id).addEventListener("input", function () { resetTask(); renderLedger(); });
+    });
+    ["lr", "l2", "minibatch"].forEach(function (id) {
+      $(id).addEventListener("input", function () { invalidateProof(); renderLedger(); });
     });
 
     function wrap(msgBox, okMsg, fn) {
@@ -419,14 +480,14 @@
     });
     $("dlWeights").addEventListener("click", function () {
       try {
-        if (!S.prevLanes.length) throw new Error(t("lab.m.noweights"));
+        if (!S.epoch) throw new Error(t("lab.m.noweights"));
         var file = C.encodeWeights(S.features, S.prevLanes);
         var hex = Array.prototype.map.call(file, function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join("");
         download("weights-demo.hex", "features=" + S.features + "\nlanes=" + S.prevLanes.join(",") + "\ndigest=" + C.weightsDigest(S.prevLanes) + "\nhex=" + hex + "\n", "text/plain");
       } catch (e) { err("msg4", e.message); }
     });
     $("resetEpochs").addEventListener("click", function () {
-      S.prevLanes = zeros(S.features); S.epoch = 0; S.prevTrace = "0x" + "00".repeat(32); S.lastProof = "";
+      resetTraining();
       ok("msg4", t("lab.m.reset")); renderLedger();
     });
     $("proofBtn").addEventListener("click", function () {
@@ -436,6 +497,7 @@
       wrap("msg6", t("lab.m.settleok"), doSettle);
     });
     $("reportBtn").addEventListener("click", function () {
+      if (!S.epoch || !S.view.proof || !S.view.settle) { err("msg6", t("lab.e.reportfirst")); return; }
       var report = {
         project: "shroud-demo-report",
         features: S.features, rows: S.rows.length, scale: S.scale,
