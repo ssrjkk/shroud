@@ -32,7 +32,12 @@ contract MockStarkVerifier is IProofVerifier {
     }
 
     function verifyProof(bytes calldata publicInput, bytes calldata proof) external view returns (bool) {
-        if (proof.length < 4 || bytes4(proof[0:4]) != MAGIC) return false;
+        // Wave П.1: reject the old STAR-prefixed format. The proof is now a 32-byte trace root
+        // (Merkle root of the proof tree), not a digest-derived tag. A trace root is a keccak256
+        // hash (uniformly distributed), so it's extremely unlikely to start with STAR.
+        if (proof.length != 32) return false;
+        if (bytes32(proof) == bytes32(0)) return false;
+        if (proof.length >= 4 && bytes4(proof[0:4]) == MAGIC) return false;
         return !consumed[transcriptOf(publicInput)];
     }
 

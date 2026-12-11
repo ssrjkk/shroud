@@ -23,6 +23,7 @@ pub mod fixed;
 pub mod hash;
 pub mod sgd;
 pub mod shard;
+pub mod trace;
 pub mod transcript;
 pub mod weights;
 

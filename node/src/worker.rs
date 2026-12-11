@@ -477,6 +477,21 @@ impl Worker {
                 return Ok(Outcome::Done);
             }
         };
+        // Extract values needed for proof generation before moving inputs into the closure.
+        let chain_id = inputs.chain_id;
+        let cipher_task_bytes = {
+            let mut out = [0u8; 20];
+            out.copy_from_slice(inputs.cipher_task.as_slice());
+            out
+        };
+        let ct_root_bytes = inputs.ct_root.0;
+        let prev_weights_digest_bytes = inputs.prev_weights_digest.0;
+        let features = inputs.features as usize;
+        let scale = inputs.scale;
+        let lr_q16 = inputs.lr_q16;
+        let l2_q16 = inputs.l2_q16;
+        let minibatch = inputs.minibatch;
+        let prev_weights_signed = inputs.prev_weights.as_ref().map(|w| w.signed());
         let output = match tokio::task::spawn_blocking(move || engine.execute_epoch(&inputs)).await
         {
             Ok(Ok(output)) => output,
@@ -498,10 +513,46 @@ impl Worker {
             debug!(task = %task_id, epoch, "window closed while the engine ran; artefacts stay in the store");
             return Ok(Outcome::Done);
         }
+        // Wave П.1: produce the proof blob and commit the trace root instead of the STAR prefix.
+        let me_bytes = {
+            let mut out = [0u8; 20];
+            out.copy_from_slice(me.as_slice());
+            out
+        };
+        let transcript = shroud_core::transcript::proof_transcript(
+            chain_id,
+            cipher_task_bytes,
+            task_id.to_be_bytes(),
+            epoch,
+            ct_root_bytes,
+            prev_weights_digest_bytes,
+            output.trace_digest.0,
+            me_bytes,
+        );
+        let security_bits = self.cfg.stark.security_bits;
+        let opening_count =
+            shroud_core::trace::openings_for(output.trace_steps.len(), security_bits);
+        let proof = shroud_core::trace::prove(&output.trace_steps, &transcript, opening_count);
+        let claim_data = shroud_core::trace::ClaimData {
+            params: shroud_core::sgd::SgdParams {
+                scale,
+                lr_q16,
+                l2_q16,
+                minibatch,
+            },
+            features,
+            prev_w: prev_weights_signed.unwrap_or_default(),
+            next_w: output.weights.clone().signed(),
+            loss_mean_q: output.loss_mean_q.unwrap_or(0),
+            n_rows: output.rows,
+        };
+        let proof_blob = shroud_core::trace::encode_proof_blob(&proof, &claim_data);
+        let proof_blob_cid = da::store(dir, endpoint, &proof_blob, max).await?;
+        let trace_root = B256::from(proof.root);
         let intent = CommitIntent {
             task_id,
             epoch,
-            proof: fhe::proof_reference(output.trace_digest),
+            proof: trace_root,
             enc_weights_cid,
             weights_digest: output.weights_digest,
             metrics_cid,
@@ -514,7 +565,9 @@ impl Worker {
             engine = engine_name,
             trace = %output.trace_digest,
             rows = output.rows,
-            "epoch committed"
+            proof_blob = %proof_blob_cid,
+            trace_root = %trace_root,
+            "epoch committed with proof blob"
         );
         Ok(Outcome::Done)
     }
