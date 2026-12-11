@@ -287,6 +287,7 @@
   }
 
   function doExec() {
+    if (S.epoch >= S.epochs) throw new Error(t("lab.e.epochlimit"));
     if (!S.rows.length) throw new Error(t("lab.m.noexecdata"));
     if (!S.shardBytes) throw new Error(t("lab.m.nodata"));
     // Scale/CSV changed after encrypt → shard bytes and SGD input would diverge silently.
@@ -309,7 +310,7 @@
     var dg = C.weightsDigest(res.lanes);
     var file = C.encodeWeights(S.features, res.lanes);
     var head = Array.prototype.slice.call(file.slice(0, 48)).map(function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join("");
-    S.epoch = Math.min(S.epochs, S.epoch + 1);
+    S.epoch += 1;
     S.view.exec = { done: S.epoch, of: S.epochs, nRows: res.nRows, loss: res.lossMeanQ, lanes: res.lanes.slice(), dg: dg, fileLen: file.length, head: head };
     renderExec(); renderLedger();
     return true;
