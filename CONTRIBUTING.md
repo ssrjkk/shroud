@@ -16,14 +16,16 @@ docs/                 architecture, cryptography, proof-of-compute, threat model
 
 ## Getting started
 
-```sh
-# contracts (tests run against an in-process fhEVM mock)
-cd packages/contracts
-npm ci && npx hardhat compile && npx hardhat test
+Run each section from the repository root. Compile the contracts before
+running SDK tests, including after ABI changes. The SDK compares its bindings
+with the JSON files in `packages/contracts/artifacts/`.
 
-# sdk (smoke tests cross-check the SDK ABIs against compiled artifacts)
-cd packages/sdk
-npm ci && npm test
+```sh
+# Contracts and test vectors (local fhEVM mock)
+(cd packages/contracts && npm ci && npm run build && npm test && npm run typecheck)
+
+# SDK
+(cd packages/sdk && npm ci && npm test && npm run typecheck)
 
 # devnet (chain + DA)
 cd infra
