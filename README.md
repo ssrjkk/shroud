@@ -115,14 +115,16 @@ constructor reverts with no reason.
 
 ## Build & test
 
-```sh
-# contracts
-cd packages/contracts
-npm ci && npx hardhat compile && npx hardhat test && npx tsc --noEmit   # counts in CI
+Run each section from the repository root. Compile the contracts before
+running SDK tests, including after ABI changes. The SDK compares its bindings
+with the JSON files in `packages/contracts/artifacts/`.
 
-# sdk
-cd packages/sdk
-npm ci && npm test                                                       # counts in CI
+```sh
+# Contracts and test vectors (local fhEVM mock)
+(cd packages/contracts && npm ci && npm run build && npm test && npm run typecheck)
+
+# SDK
+(cd packages/sdk && npm ci && npm test && npm run typecheck)
 
 # ops bot (no token and no chain needed for the tests)
 cd bot
