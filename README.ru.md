@@ -68,3 +68,5 @@ cd ../web && python -m http.server 4173
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE).
+
+**Сделано [ssrjkk](https://github.com/ssrjkk).**
