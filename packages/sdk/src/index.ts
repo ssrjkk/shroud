@@ -96,7 +96,7 @@ function normalizeChainId(v: unknown): bigint | undefined {
   if (v === undefined) return undefined;
   if (typeof v === "bigint") return v;
   if (typeof v === "number") {
-    if (!Number.isInteger(v)) throw new Error(`cfg.chainId must be an integer chain id, got ${v}`);
+    if (!Number.isSafeInteger(v)) throw new Error(`cfg.chainId must be an integer chain id (use bigint or a decimal string outside the safe number range), got ${v}`);
     return BigInt(v);
   }
   if (typeof v === "string" && /^\d+$/.test(v)) return BigInt(v);

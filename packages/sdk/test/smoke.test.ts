@@ -1201,6 +1201,9 @@ test("ShroudSdk normalizes a numeric chainId instead of crying wolf", async () =
   const sdk = new ShroudSdk({ ...base, chainId: 31337 as unknown as bigint });
   assert.equal((sdk as unknown as { configuredChainId: bigint }).configuredChainId, 31337n);
   assert.throws(() => new ShroudSdk({ ...base, chainId: 1.5 as unknown as bigint }), /integer chain id/);
+  assert.throws(() => new ShroudSdk({ ...base, chainId: (Number.MAX_SAFE_INTEGER + 1) as unknown as bigint }), /safe number range/);
+  const largeChain = new ShroudSdk({ ...base, chainId: "9007199254740993" as unknown as bigint });
+  assert.equal((largeChain as unknown as { configuredChainId: bigint }).configuredChainId, 9007199254740993n);
   assert.throws(() => new ShroudSdk({ ...base, chainId: "abc" as unknown as bigint }), /integer chain id/);
 });
 
@@ -1322,6 +1325,9 @@ test("registerNodeWithPop validates its inputs before touching the signer", asyn
     /bytes32/
   );
   await assert.rejects(() => client.registerNodeWithPop(1n, bls, stubSigner, 0n), /positive integer/);
+  const unsafe = (Number.MAX_SAFE_INTEGER + 1) as unknown as bigint;
+  await assert.rejects(() => client.registerNodeWithPop(unsafe, bls, stubSigner, 31337n), /safe number range/);
+  await assert.rejects(() => client.registerNodeWithPop(1n, bls, stubSigner, unsafe), /safe number range/);
 });
 
 test("the dispute commitment matches the node's golden", async () => {
