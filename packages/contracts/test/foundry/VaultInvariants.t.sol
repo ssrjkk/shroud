@@ -178,13 +178,43 @@ contract VaultHandler is Test {
         sweepsRun++;
     }
 
-    /// Close any open channel as its streamer. Unlike sweep/reclaim this needs no
-    /// maturity: the streamer may pull its own lock back at any time.
+    /// Close any open channel as its streamer. Search from a random offset rather
+    /// than giving up on a closed historical ID. If none remain, open and close a
+    /// tiny funded channel so every invocation exercises the actual close path.
     function closeChannel(uint256 channelSeed) external {
-        if (allIds.length == 0) return;
-        uint256 id = allIds[bound(channelSeed, 0, allIds.length - 1)];
-        if (vault.channelInfo(id).closed) return;
-        vault.closeChannel(id);
+        uint256 count = allIds.length;
+        if (count != 0) {
+            uint256 offset = bound(channelSeed, 0, count - 1);
+            for (uint256 i = 0; i < count; ++i) {
+                uint256 existingId = allIds[(offset + i) % count];
+                if (vault.channelInfo(existingId).closed) continue;
+                _close(existingId);
+                return;
+            }
+        }
+
+        uint256 taskId = _task(channelSeed);
+        if (vault.taskBalance(taskId) == 0) {
+            token.mint(address(this), 1);
+            token.approve(address(vault), 1);
+            vault.fundTask(taskId, 1, address(this));
+            fundsPosted++;
+        }
+        uint256 id = vault.openTaskChannel(taskId, _node(channelSeed), 1, uint64(block.timestamp) + 1 days);
+        allIds.push(id);
+        channelsOpened++;
+        _close(id);
+    }
+
+    function _close(uint256 id) internal {
+        PaymentVault.Channel memory ch = vault.channelInfo(id);
+        uint128 remainder = ch.maxCumulative - ch.withdrawn;
+        uint256 balanceBefore = vault.taskBalance(ch.taskId);
+        uint256 lockedBefore = vault.totalLocked();
+        assertEq(vault.closeChannel(id), remainder, "close returned wrong remainder");
+        assertTrue(vault.channelInfo(id).closed, "channel not closed");
+        assertEq(vault.taskBalance(ch.taskId), balanceBefore + remainder, "close credited wrong remainder");
+        assertEq(vault.totalLocked(), lockedBefore, "close changed global escrow");
         closesDone++;
     }
 
@@ -246,6 +276,7 @@ contract VaultHandler is Test {
         vault.openTaskChannel(taskId, address(this), uint128(lock), uint64(block.timestamp) + 7 days);
         uint256[] memory ids = vault.channelIds(taskId);
         uint256 id = ids[ids.length - 1];
+        allIds.push(id);
         channelsOpened++;
         lastHandlerChannel = id;
         hasHandlerChannel = true;
@@ -278,6 +309,7 @@ contract VaultHandler is Test {
         vault.openTaskChannel(taskId, address(this), uint128(lock), uint64(block.timestamp) + window);
         uint256[] memory ids = vault.channelIds(taskId);
         uint256 id = ids[ids.length - 1];
+        allIds.push(id);
         channelsOpened++;
         lastHandlerChannel = id;
         hasHandlerChannel = true;
@@ -366,6 +398,48 @@ contract VaultInvariants is Test {
         vault.transferOwnership(address(handler));
         handler.acceptVaultOwnership();
         targetContract(address(handler));
+    }
+
+    /// The coverage counter must advance even when the first fuzz action is a
+    /// close and there is no channel to choose from yet.
+    function test_closeCreatesFundedChannelWhenNoneOpen() external {
+        handler.closeChannel(0);
+        assertEq(handler.closesDone(), 1);
+        assertEq(handler.channelsOpened(), 1);
+        uint256[] memory ids = vault.channelIds(0);
+        assertEq(ids.length, 1);
+        assertTrue(vault.channelInfo(ids[0]).closed);
+        assertEq(vault.taskBalance(0), 1);
+        assertEq(vault.totalLocked(), vault.accountedLocked());
+    }
+
+    /// The seed points at a closed historical ID; the driver must close the
+    /// remaining live channel rather than silently skip or open another one.
+    function test_closeSkipsClosedHistory() external {
+        handler.fund(0, 10);
+        handler.open(0, 1, 3, 1);
+        handler.closeChannel(0);
+        handler.open(0, 1, 2, 1);
+        handler.closeChannel(0);
+        assertEq(handler.closesDone(), 2);
+        assertEq(handler.channelsOpened(), 2);
+        uint256[] memory ids = vault.channelIds(0);
+        assertEq(ids.length, 2);
+        assertTrue(vault.channelInfo(ids[1]).closed);
+        assertEq(vault.taskBalance(0), 10);
+    }
+
+    /// A normal fuzz close must also account for a prior partial redemption.
+    function test_closeReturnsOnlyUnredeemedRemainder() external {
+        handler.fund(0, 10);
+        handler.open(0, 0, 4, 1 days);
+        handler.redeem(2, 1 days);
+        handler.closeChannel(0);
+        assertEq(handler.closesDone(), 1);
+        assertEq(vault.taskBalance(0), 8);
+        assertEq(vault.totalLocked(), 8);
+        assertEq(vault.totalLocked(), vault.accountedLocked());
+        assertEq(token.balanceOf(address(vault)), 8);
     }
 
     /// The vault's bookkeeping identity holds after every fuzzed sequence.

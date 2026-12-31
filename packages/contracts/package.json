@@ -7,7 +7,7 @@
     "scripts":  {
                     "build":  "hardhat compile",
                     "test":  "hardhat test && hardhat test test-vectors/vectors.spec.ts",
-                    "typecheck":  "tsc --noEmit",
+                    "typecheck":  "hardhat compile && tsc --noEmit",
                     "clean":  "hardhat clean",
                     "deploy:devnet":  "hardhat run scripts/deploy.ts --network localhost",
                     "devnet:e2e":  "hardhat run scripts/devnet-e2e-check.ts --network localhost",
@@ -49,9 +49,10 @@
                            "adm-zip":  "0.6.1",
                            "@fastify/busboy":  "3.2.2",
                            "glob":  "14.0.9",
-                           "minimatch":  "11.0.12",
+                           "minimatch":  "11.0.25",
                            "follow-redirects":  "1.16.2",
                            "ethers": {"ws": "8.23.2"},
-                           "hardhat": {"ws": "7.5.14"}
+                           "hardhat": {"ws": "7.5.14", "semver": "6.3.2"},
+                           "solc": {"semver": "5.7.3"}
                        }
 }

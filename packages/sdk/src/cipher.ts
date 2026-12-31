@@ -70,11 +70,11 @@ function normalizeUint(v: unknown, name: string): bigint {
   if (typeof v === "bigint") {
     if (v > 0n) return v;
   } else if (typeof v === "number") {
-    if (Number.isInteger(v) && v > 0) return BigInt(v);
+    if (Number.isSafeInteger(v) && v > 0) return BigInt(v);
   } else if (typeof v === "string" && /^[1-9]\d*$/.test(v)) {
     return BigInt(v);
   }
-  throw new Error(`${name} must be a positive integer, got ${String(v)}`);
+  throw new Error(`${name} must be a positive integer (use bigint or a decimal string outside the safe number range), got ${String(v)}`);
 }
 
 export class CipherTaskClient {
